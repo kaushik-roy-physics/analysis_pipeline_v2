@@ -872,6 +872,28 @@ def auto_widget(path: tuple, value, key_prefix="cfg"):
     return value
 
 
+def _frozen_panel() -> None:
+    """Show the measurement decisions frozen by an earlier run (read-only here)."""
+    import yaml
+    path = exp_path() / "measurement_frozen.yaml" if ss.get("exp_dir") else None
+    with st.expander("Measurement decisions frozen by earlier runs (v3)"):
+        if path is None or not path.exists():
+            st.caption("None yet: the first downstream run audits every marker, applies the "
+                       "decisions and freezes them in measurement_frozen.yaml beside "
+                       "config.yaml. Later runs reuse them and warn when a fresh audit "
+                       "disagrees.")
+            return
+        st.caption(f"`{path}`. Edit a value in that file to override it, or delete an "
+                   "entry (or the file) to let the audit decide again. A per-marker choice "
+                   "in the table above always wins over both.")
+        try:
+            raw = yaml.safe_load(path.read_text()) or {}
+            rows = [{"projection | marker": k, **(v or {})} for k, v in (raw.get("units") or {}).items()]
+            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        except Exception as exc:                       # noqa: BLE001
+            st.warning(f"Could not read {path.name}: {exc}")
+
+
 def auto_section(cfg: dict, path: tuple, skip: set = frozenset(), ncols: int = 3) -> None:
     node = core.get_in(cfg, path, {})
     leaves = [(k, v) for k, v in node.items()
@@ -1219,15 +1241,32 @@ def page_analysis() -> None:
         if on_channel:
             markers = [m for m in markers if m in measured_names and m not in nuclear_names]
         non_dna = [m for m in nuclear_names if sig_catalog.name_key(m) not in DNA_STAINS]
-        default_space = core.get_in(cfg, D + ("default_space",), "dapi_norm")
+        preset = str(core.get_in(cfg, D + ("measurement", "preset"), "v3") or "v3")
         c1, c2 = st.columns([1, 2])
-        default_space = c1.radio(
-            "Standard markers, by default", ["dapi_norm", "raw"],
-            index=0 if default_space == "dapi_norm" else 1, horizontal=True,
-            format_func={"dapi_norm": "÷ nuclear stain", "raw": "raw intensity"}.get,
-            help="What the 'intensity' column below starts from. Per-marker choices in the "
-                 "table override it.")
-        core.set_in(cfg, D + ("default_space",), default_space)
+        preset = c1.radio(
+            "How markers are read", ["v3", "legacy_v2"],
+            index=0 if preset == "v3" else 1, horizontal=True,
+            format_func={"v3": "audited (v3)", "legacy_v2": "as in v2.0.1"}.get,
+            help="audited (v3): the measurement step decides, per marker and from this "
+                 "plate's own data, the compartment, the background, whether bright spots "
+                 "are removed and whether dividing by the nuclear stain helps, and writes "
+                 "every decision with its evidence into the report (docs/MEASUREMENT.md). "
+                 "as in v2.0.1: whole-nucleus medians, raw or ÷ nuclear stain, exactly as "
+                 "the previous version read them.")
+        core.set_in(cfg, D + ("measurement", "preset"), preset)
+        default_space = core.get_in(cfg, D + ("default_space",), "dapi_norm")
+        if preset == "legacy_v2":
+            default_space = c1.radio(
+                "Standard markers, by default (v2)", ["dapi_norm", "raw"],
+                index=0 if default_space == "dapi_norm" else 1, horizontal=True,
+                format_func={"dapi_norm": "÷ nuclear stain", "raw": "raw intensity"}.get,
+                help="What the 'intensity' column below starts from under legacy_v2. "
+                     "Per-marker choices in the table override it.")
+            core.set_in(cfg, D + ("default_space",), default_space)
+        else:
+            c1.caption("Each marker's space and compartment come from the audit unless the "
+                       "table below names one. Frozen decisions: "
+                       "`measurement_frozen.yaml` beside config.yaml.")
         if non_dna:
             c2.warning(f"The nuclear channel is **{' / '.join(non_dna)}**, not a DNA stain. "
                        "Its level varies from cell to cell, so dividing by it adds noise "
@@ -1238,7 +1277,13 @@ def page_analysis() -> None:
                    "**intensity**: *÷ nuclear stain* divides each nucleus by its own nuclear-"
                    "stain level (good for nuclear markers with a DNA stain like DAPI); *raw* "
                    "keeps the measured intensity (membrane or cytoplasmic markers, or any "
-                   "marker when the nuclear channel is not a DNA stain). **readout**: "
+                   "marker when the nuclear channel is not a DNA stain); under v3, "
+                   "*audited* lets the audit choose and the v3 spaces (background-"
+                   "subtracted, above the negative control, field- or cell-level DAPI "
+                   "correction) can be forced. **class** (v3): how the stain is read: "
+                   "nuclear (fate TF, eroded core), shuttling (SMADs, N:C), nuclear pool "
+                   "(β-catenin), secreted (cNODAL, LEFTY: cytoplasmic ring), membrane "
+                   "(N-CAD); *auto* = catalog, then the data. **readout**: "
                    "*standard* = shared-scale intensity and % positive; *signaling* markers "
                    "(recognized by name: β-catenin, SMAD2/3, SMAD4, …) are read as nuclear "
                    "level or nuclear:cytoplasmic ratio, relative to a reference, never as "
@@ -1252,7 +1297,15 @@ def page_analysis() -> None:
         readout_lbl = {"standard": "standard", sig_catalog.NUCLEAR: "signaling: nuclear",
                        sig_catalog.NC: "signaling: N:C"}
         rev_readout = {v: k for k, v in readout_lbl.items()}
-        space_lbl = {"dapi_norm": "÷ nuclear stain", "raw": "raw"}
+        space_lbl = ({"dapi_norm": "÷ nuclear stain", "raw": "raw"} if preset == "legacy_v2" else
+                     {"audited": "audited", "bgsub": "− background", "above_neg":
+                      "− background − negative", "dapi_field": "field DAPI corrected",
+                      "dapi_cell": "÷ nuclear stain (subtracted)", "nc": "N:C",
+                      "raw": "raw (v2 median)", "dapi_norm": "÷ nuclear stain (v2)"})
+        mv3_spec = dict(core.get_in(cfg, D + ("measurement", "markers"), {}) or {})
+        class_opts = ["auto", "nuclear", "shuttling", "nuclear_pool", "secreted", "membrane"]
+        if preset != "legacy_v2":
+            default_space = "audited"
         rev_space = {v: k for k, v in space_lbl.items()}
         pool_lbl = {"panel": "plate × panel", "plate": "whole plate (all panels)",
                     "experiment": "whole experiment"}
@@ -1273,17 +1326,18 @@ def page_analysis() -> None:
                 "marker": m,
                 "readout": readout_lbl.get(readout_of(m, current), "standard"),
                 "intensity": space_lbl.get((mspec.get(m) or {}).get("space", default_space),
-                                           space_lbl["dapi_norm"]),
+                                           space_lbl[default_space]),
+                "class": str((mv3_spec.get(m) or {}).get("class", "auto")),
                 "one gate across": pool_lbl.get((mspec.get(m) or {}).get("scope", default_scope),
                                                  pool_lbl["panel"]),
                 "recognized as": (auto.entry + (f" (ignoring '{' '.join(auto.dropped)}')"
                                                 if auto.dropped else "")) if auto else "",
             })
-        mkey = abs(hash((tuple(markers), default_space))) % 10**8
+        mkey = abs(hash((tuple(markers), default_space, preset))) % 10**8
+        mcols = ["analyze", "marker", "readout", "intensity"] + \
+            (["class"] if preset != "legacy_v2" else []) + ["one gate across", "recognized as"]
         mdf = editor(f"markers{ss.gen}_{mkey}",
-                     lambda: pd.DataFrame(mrows, columns=["analyze", "marker", "readout",
-                                                          "intensity", "one gate across",
-                                                          "recognized as"]),
+                     lambda: pd.DataFrame(mrows, columns=mcols),
                      hide_index=True, width="stretch",
                      column_config={
                          "analyze": st.column_config.CheckboxColumn(
@@ -1301,6 +1355,10 @@ def page_analysis() -> None:
                              options=list(space_lbl.values()), required=True,
                              help="Standard markers only (signaling markers have their own "
                                   "readout)"),
+                         "class": st.column_config.SelectboxColumn(
+                             options=class_opts, required=True,
+                             help="v3 stain class (docs/MEASUREMENT.md Section 6): picks the "
+                                  "compartment and readout; auto = catalog, then the data"),
                          "one gate across": st.column_config.SelectboxColumn(
                              options=list(pool_lbl.values()), required=True),
                          "recognized as": st.column_config.TextColumn(
@@ -1322,8 +1380,17 @@ def page_analysis() -> None:
             sp = rev_space.get(r["intensity"], default_space)
             sc = rev_pool.get(r["one gate across"], default_scope)
             spec.pop("space", None), spec.pop("scope", None)
-            if sp != default_space:
+            if sp != default_space and sp != "audited":
                 spec["space"] = sp
+            if preset != "legacy_v2":
+                mspec3 = dict(mv3_spec.get(m) or {})
+                mspec3.pop("class", None)
+                if r.get("class", "auto") not in ("auto", None, ""):
+                    mspec3["class"] = r["class"]
+                if mspec3:
+                    mv3_spec[m] = mspec3
+                else:
+                    mv3_spec.pop(m, None)
             if sc != default_scope:
                 spec["scope"] = sc
             if spec:
@@ -1335,6 +1402,9 @@ def page_analysis() -> None:
             if want != "standard" and bool(r.get("analyze", True)):
                 chosen_signaling.append(m)
         core.set_in(cfg, D + ("markers",), new_spec)
+        if preset != "legacy_v2":
+            core.set_in(cfg, D + ("measurement", "markers"), mv3_spec)
+            _frozen_panel()
         core.set_in(cfg, D + ("exclude_markers",), new_excluded)
         left_out = new_excluded[1:]
         if left_out:
@@ -1405,6 +1475,8 @@ def page_analysis() -> None:
                   S + ("segmentation", "mode"), S + ("input", "select"),
                   D + ("conditions",), D + ("markers",), D + ("results_dir",),
                   D + ("default_space",), D + ("exclude_markers",), D + ("skip_steps",),
+                  D + ("measurement", "preset"), D + ("measurement", "markers"),
+                  D + ("measurement", "frozen"),
                   D + ("seg_mode",), D + ("steps",),
                   D + ("trends",), D + ("stats", "replicate"), D + ("stats", "experiment_column"),
                   D + ("qc", "drop_outlier_fields")} | {
@@ -1427,6 +1499,16 @@ def page_analysis() -> None:
                    "re-extracting. Definitions and the reasons behind each default: "
                    "docs/MEASUREMENT.md.")
         auto_section(cfg, S + ("measurement",), essentials)
+        st.markdown("**measurement audit** (v3, downstream: how each marker is read)")
+        st.caption("The measurement step reads the per-image measurements and decides, for "
+                   "each marker and projection: the stain class, the compartment (erosion "
+                   "plateau), the tissue floor from the negative controls, whether bright "
+                   "spots are removed (only when their density does not follow the "
+                   "condition), whether dividing by the nuclear stain helps (slope rule), "
+                   "and it reports the flat field, the field regimes, cross-channel "
+                   "components and a sensitivity table. Decisions are applied, shown in the "
+                   "report, and frozen in measurement_frozen.yaml beside config.yaml.")
+        auto_section(cfg, D + ("measurement",), essentials)
     with tabs[2]:
         st.caption("Positivity gates (the % positive readout) and graded bands.")
         for sec in ("thresholds", "gating"):
@@ -1444,7 +1526,7 @@ def page_analysis() -> None:
         st.markdown("**downstream (general)**")
         auto_section(cfg, D, essentials | {D + (k,) for k in
                                            ("thresholds", "gating", "qc", "stats", "effects",
-                                            "signaling", "visualization")})
+                                            "signaling", "visualization", "measurement")})
         st.markdown("**downstream figures**")
         auto_section(cfg, D + ("visualization",), essentials)
         st.markdown("**segmentation QC figures**")

@@ -29,6 +29,11 @@ SECTIONS = [
     ("qc", "Quality control",
      "Segmentation yield, staining consistency and the evidence behind every "
      "positivity threshold. Read this before trusting anything below."),
+    ("measurement", "Measurement audit (figures)",
+     "The evidence behind each measurement decision: field regimes, backgrounds and "
+     "their estimators, distance profiles, the erosion plateau, the nuclear-stain rule, "
+     "the spot rule, the flat field, and how each marker's result changes under each "
+     "alternative definition (docs/MEASUREMENT.md)."),
     ("signaling", "Signaling rings (QC)",
      "Where the nuclear:cytoplasmic ratio was measured for signaling markers "
      "(β-catenin, SMAD2/3, ...): nucleus cores (orange) and the cytoplasmic ring "
@@ -198,6 +203,13 @@ def build_report(ctx) -> Path:
     sections = list(SECTIONS) + [(name, name.replace("_", " ").title(),
                                   "Produced by a custom analysis step.") for name in extra]
 
+    try:
+        from . import measurement as mv3
+        decisions_html = mv3.report_section(root)
+        if decisions_html:
+            parts.append(decisions_html)
+    except Exception:
+        logger.exception("report: measurement decisions section failed")
     for folder, title, blurb in sections:
         cards = _figure_cards(figures_root / folder, root)
         if not cards:
