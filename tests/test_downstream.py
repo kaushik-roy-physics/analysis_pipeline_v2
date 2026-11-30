@@ -541,3 +541,15 @@ if __name__ == "__main__":
                 print(f"FAIL {name}: {exc}")
     print("\n" + ("all tests passed" if not failures else f"{failures} test(s) failed"))
     sys.exit(1 if failures else 0)
+
+
+def test_well_table_when_the_condition_column_is_named_condition():
+    """A plate map whose condition column is literally `condition` (AW65) used to make
+    the group keys repeat it and crash `aggregate`."""
+    from downstream.aggregate import well_table
+    fields = pd.DataFrame({"field_id": [0, 1, 2, 3], "well": ["A1", "A1", "A2", "A2"],
+                           "condition": ["x", "x", "y", "y"], "marker": "M",
+                           "n_cells": 100, "median": [1.0, 2.0, 3.0, 4.0],
+                           "positive_fraction": [0.1, 0.2, 0.3, 0.4]})
+    out = well_table(fields, {"conditions": {"condition_key": ["condition"]}})
+    assert len(out) == 2 and list(out["n_fields"]) == [2, 2]
