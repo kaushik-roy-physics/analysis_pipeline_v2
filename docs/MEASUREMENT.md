@@ -214,7 +214,7 @@ also hold in positive cells, or not.
 | blank channel | field median of the whole-nucleus mean within `blank_margin` (50 a.u.) of the floor | **flagged** in `blank_fields.csv`, not excluded: a field of a true negative looks exactly the same, and dropping it would bias every comparison against the negative. The table says whether the field is a declared negative |
 | flooded MIP | nuclear signal / background < 1.05 (v2) | field flagged |
 | small bright spots | white top-hat (radius `spot_radius_um`), value > $k$ robust SD above the tissue median, volume ≤ `spot_max_um3` | **conditional removal**, Section 5.3 |
-| debris, fibers, bubbles | connected bright objects > `spot_max_um3`, crossing several territories or lying in cell-free area | masked; field dropped if > `debris_max_fraction` of tissue |
+| debris, fibers, bubbles | connected bright top-hat objects > `spot_max_um3` | field × marker left out only if debris covers > `debris_max_fraction` of tissue **and** the field is an outlier (robust z > 3.5) among fields of its own condition. A fixed cut alone would be condition-dependent: a bright nuclear stain forms large top-hat objects (SMAD2/3 at 1 ng/mL Activin: 11 % of tissue against 5 % in the negative, Section 13), and the cut would drop the top dose |
 | illumination | flat field, Section 5.4 | QC map always; correction only when Section 5.4 says so |
 | mitotic / apoptotic nuclei | DAPI per voxel > 3 robust SD above the field and volume < field median / 2 | excluded from the DAPI audit and from `dapi_cell`; flagged elsewhere |
 | truncated nuclei | mask touches the image border | no v3 value (`exclude_border: true`); the legacy columns keep them, as v2 did |
