@@ -399,6 +399,7 @@ analysis_pipeline_v2/              ← the code: one copy for the whole lab
 ├── docs/REFERENCE.md              full reference manual (every option, every output)
 ├── docs/TUTORIAL.md               the ideas behind plate maps and configs, with recipes
 ├── docs/STATISTICAL_METHODS.md    every statistical method, in plain words first
+├── docs/MEASUREMENT.md            how a pixel becomes a number per cell: backgrounds, compartments, readouts
 ├── examples/                      adding your own analysis step
 └── tests/                         fast tests, no image data needed
 ```
@@ -411,7 +412,9 @@ be moved or renamed without breaking anything.
 
 Each image gets a results folder next to it (`img.nd2` → `img/`) with the
 nuclear masks, a segmentation overlay to check by eye, and the per-nucleus
-measurements. That folder holds **one** segmentation, 2-D or 3-D
+measurements: the legacy medians (`per_nuclei_intensities.joblib`) and, since
+measurement v3, every compartment of every channel with its background
+(`measurement_cells.parquet`, `measurement.json`; see `docs/MEASUREMENT.md`). That folder holds **one** segmentation, 2-D or 3-D
 (`segmentation_metadata.json` says which). To have both, keep MIPs and z-stacks
 in two acquisition folders, one set to 2d and one to 3d. Results are always
 labeled by the mode they were really made in.

@@ -25,10 +25,12 @@ at the same config and every experiment gets a self-contained analysis directory
 | ----------- | ----------------- | --------------------------------------------------------------------------------------------------- |
 | **load**    | `--steps load`    | `image_metadata.json`, `multichannel.tif`, `ch{n}.tif` (+ `*_MIP.tif` for z-stacks)                 |
 | **segment** | `--steps segment` | `nuclear_masks.tif`, `segmentation_overlay.png`, `size_filter_qc.png`, `segmentation_metadata.json` |
-| **extract** | `--steps extract` | `per_nuclei_intensities.joblib`                                                                     |
+| **extract** | `--steps extract` | `per_nuclei_intensities.joblib` (legacy medians) and the measurement v3 files: `measurement_cells.parquet`, `measurement_spots.parquet`, `measurement_spot_contrib.parquet`, `measurement.json` |
 
-Each step writes a hidden checkpoint (`.loaded`, `.segmented`, `.extracted`) so
-re-running the pipeline only redoes what is missing.
+Each step writes a hidden checkpoint (`.loaded`, `.segmented`, `.extracted`, and
+`.measured` for measurement v3) so re-running the pipeline only redoes what is
+missing. Measurement v3 also stores a hash of its settings: changing a
+`measurement` option re-measures without re-extracting.
 
 **Per experiment**: the `downstream` subcommand, eleven more checkpointed steps
 from per-image joblibs to finished figures. See
@@ -225,8 +227,46 @@ img/
 ├── segmentation_overlay.png     # nuclei outlined on DAPI (+ _montage for 3-D)
 ├── size_filter_qc.png           # adaptive filter diagnostic
 ├── segmentation_metadata.json   # parameters + nucleus counts before/after
-└── per_nuclei_intensities.joblib
+├── per_nuclei_intensities.joblib   # legacy per-nucleus medians (raw, ÷ DAPI), unchanged since v2.0.1
+├── measurement_cells.parquet    # v3: geometry + every compartment × channel per nucleus
+├── measurement_spots.parquet    # v3: bright-spot candidates per channel
+├── measurement_spot_contrib.parquet  # v3: each spot's voxels and sum inside each (compartment, nucleus)
+└── measurement.json             # v3: settings, slab, regime, offset/floor per channel + estimator, capabilities
 ```
+
+### Measurement v3 (per image)
+
+The definitions, the order of operations and the reasoning behind every
+default are in [MEASUREMENT.md](MEASUREMENT.md); this is the file layout.
+
+`measurement_cells.parquet` has one row per nucleus (`label`). Geometry columns:
+`n_vox`, `volume_um3`, `n_planes`, `z_first`, `z_last`, `cz`, `cy`, `cx`,
+`diameter_um` (largest cross-section), `stacked_fraction` (share of the footprint
+another nucleus also covers), `height_um` (above the tissue slab base),
+`nn_distance_um`, `n_neighbors_15um`, `touches_border`. Then, for every
+compartment `<comp>` and channel `<c>`:
+
+| Column | Meaning |
+|:--|:--|
+| `<comp>__n` | voxels in the compartment (same for every channel) |
+| `<comp>__ch<c>__mean` | mean intensity, **not** background-subtracted |
+| `<comp>__ch<c>__nsat` | voxels at the detector ceiling |
+| `<comp>__ch<c>__mean_ff` | flat-field corrected mean (only with `flatfield: apply`) |
+| `whole__ch<c>__median` | whole-nucleus median (the legacy readout) |
+| `floor__ch<c>` | floor o + h averaged over the nucleus's planes: subtract it for background-subtracted values |
+
+Compartments: `whole`, `rim`, `core0.65`, `core1.3`, `core2` (in-plane erosions in
+µm), `corezt` (3-D, nuclei spanning ≥ 5 planes), `ring` (1.3–3.9 µm outside the
+nucleus), `territory` (to the midline between neighbors, ≤ 10 µm),
+`ringbody<c>` / `territorybody<c>` (restricted to cell bodies of channel `<c>`),
+and `cap` (3-D, fine z only). Compartments a field cannot support are left out
+and `measurement.json` says why (`capabilities`, `warnings`).
+
+A spot-free value for any threshold `k`:
+`(n·mean − Σ sum) / (n − Σ n_vox)` over the rows of
+`measurement_spot_contrib.parquet` for that channel, compartment and label whose
+spot has `peak_score ≥ k` in `measurement_spots.parquet`.
+
 
 ### Reading the intensity results
 
