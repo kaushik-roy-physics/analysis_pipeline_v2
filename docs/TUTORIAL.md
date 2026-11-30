@@ -495,8 +495,8 @@ raw and ÷ DAPI medians, each erosion, the field- and cell-level DAPI correction
 spots in or out, the covariate-adjusted value) it lists the top and bottom
 condition, the contrast, the rank correlation with the primary readout, the
 positive fractions at the negative's P99 and the EC50. A row is flagged when the
-condition order changes (ρ < 0.8), the direction reverses or the EC50 moves more
-than twofold. If nothing is flagged, the definition does not matter for this
+direction reverses, the EC50 moves more than twofold, or the condition order
+changes by more than the primary readout's own field-to-field noise. If nothing is flagged, the definition does not matter for this
 plate; if something is, the flag tells you which choice carries the result.
 
 The choices are frozen in `measurement_frozen.yaml` next to `config.yaml` after
