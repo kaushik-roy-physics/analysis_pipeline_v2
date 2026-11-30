@@ -425,12 +425,18 @@ cells. Set `factors: []` to turn it off.
 
 ```yaml
 downstream:
-  default_space: dapi_norm     # nuclear markers
   markers:
-    TNNT2: {space: raw}        # membrane/cytoplasmic; DAPI normalization is meaningless
     ISL1:  {scope: plate}      # pooled across panels
     NKX2-5: {fpr: 0.001}       # a stricter gate for one antibody
+  measurement:                 # v3: how each marker's number is defined
+    markers:
+      cNODAL: {class: secreted, spots: keep}   # only when the audit got it wrong
 ```
+
+Since version 3.0 you do not choose *raw* or *÷ DAPI* per marker any more: the
+`measurement` step decides it from the plate (Section 9b below). Writing
+`space: raw` for a marker still forces it, which is how you reproduce an old
+figure; `measurement: {preset: legacy_v2}` reproduces a whole 2.0.1 analysis.
 
 On `fpr`: it is the false-positive rate against the negative control, so `0.01`
 puts the cut at the control's P99. A **smaller** fpr means a higher quantile, a
@@ -468,6 +474,34 @@ Which file answers which question:
 | "What is the number, with an error bar?" | `conditions.csv` |
 | "Is the effect significant?" | `comparisons_*.csv` |
 | "Show me everything" | `report.html` |
+
+### 9b. The measurement decisions (read this section of the report first)
+
+The first section of `report.html` is *Measurement decisions and their
+consequences*. One row per marker says how its number was made:
+
+| column | example | what it means |
+| --- | --- | --- |
+| class | `nuclear` | a fate TF: read in an eroded nuclear core |
+| compartment | `core0.65` | the shallowest erosion after which going deeper changes the value by < 3 % |
+| space | `bgsub` | camera offset and optical floor subtracted, no division by DAPI, because the marker's cell-to-cell variation is less than half shared with DAPI's |
+| spots | `remove` | bright specks are removed because their number per cell does not follow the condition, so they are not the biology |
+| tissue floor | `negative control (plate_map:control_for)` | where *t* came from; `above_neg` = `bgsub` − *t* |
+| sources | `class catalog; compartment audit; …` | rule, frozen value or your config |
+
+Below it, the **sensitivity table** asks the question a reviewer will ask: *would
+the conclusion change with another definition?* For every alternative (the v2
+raw and ÷ DAPI medians, each erosion, the field- and cell-level DAPI corrections,
+spots in or out, the covariate-adjusted value) it lists the top and bottom
+condition, the contrast, the rank correlation with the primary readout, the
+positive fractions at the negative's P99 and the EC50. A row is flagged when the
+condition order changes (ρ < 0.8), the direction reverses or the EC50 moves more
+than twofold. If nothing is flagged, the definition does not matter for this
+plate; if something is, the flag tells you which choice carries the result.
+
+The choices are frozen in `measurement_frozen.yaml` next to `config.yaml` after
+the first run, so a rerun next month reads the plate the same way. Delete a line
+there to let the audit decide again.
 
 **n is never cells.** A well holds thousands of cells, so treating cells as
 replicates makes everything "significant" no matter how small the effect. Each

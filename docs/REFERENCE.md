@@ -262,6 +262,13 @@ nucleus), `territory` (to the midline between neighbors, ≤ 10 µm),
 and `cap` (3-D, fine z only). Compartments a field cannot support are left out
 and `measurement.json` says why (`capabilities`, `warnings`).
 
+The per-plate tables built from these files, and how the audit uses them, are in
+[The measurement audit (v3)](#the-measurement-audit-v3) and MEASUREMENT.md
+Section 12. New in schema 2: `measurement_ffqc.npz` (flat-field QC grids), the
+`profiles` entry of `measurement.json` (mean of every channel in 1-pixel bands
+from the nuclear edge, −8 to +16 px) and, for `junction_channels`, the
+`ringjunc<c>` / `ringcyto<c>` compartments.
+
 A spot-free value for any threshold `k`:
 `(n·mean − Σ sum) / (n − Σ n_vox)` over the rows of
 `measurement_spot_contrib.parquet` for that channel, compartment and label whose
@@ -554,8 +561,9 @@ its own without editing the package (see [Extending](#extending-the-pipeline)).
 
 | Step            | Produces                                                                                                                       |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `signaling`     | only for signaling markers (β-catenin, SMAD2/3, …): per image, nucleus core, cytoplasmic ring and background per nucleus (`signaling_nuclei.parquet` next to each image), `signaling_background.csv`, ring QC pictures in `figures/signaling/` |
-| `assemble`      | `cells.parquet`, `intensities.parquet` (+ `nuc_bgsub`, `nc_ratio` for signaling markers), `assemble_summary.csv`, `field_channel_qc.csv`; each image labeled with the mode its masks were really made in |
+| `signaling`     | only for signaling markers (β-catenin, SMAD2/3, …) in images **without** a v3 measurement (or under `legacy_v2`): per image, nucleus core, cytoplasmic ring and background per nucleus (`signaling_nuclei.parquet` next to each image), `signaling_background.csv`, ring QC pictures in `figures/signaling/` |
+| `assemble`      | `cells.parquet`, `intensities.parquet` (+ `nuc_bgsub`, `nc_ratio` for signaling markers; + the v3 compartment means, floors and geometry), `measurement_fields.parquet`, `measurement_spots.parquet`, `measurement_spot_contrib.parquet`, `assemble_summary.csv`, `field_channel_qc.csv`; each image labeled with the mode its masks were really made in |
+| `measurement`   | the v3 audit (below): `measurement_decisions.json`, `measurement_resolved.json`, the audited space columns in `intensities.parquet`, `tables/measurement_audit.csv`, `background.csv`, `measurement_regimes.csv`, `tissue_floor.csv`, `sensitivity_summary.csv`, `sensitivity_<marker>.csv`, `flatfield_qc.csv`, `cross_channel.csv`, `covariate_slopes.csv`, `ring_edges.csv`, `blank_fields.csv`, `figures/measurement/`, and `measurement_frozen.yaml` beside the config |
 | `qc`            | `qc_fields.csv`, `qc_marker_fields.csv`, `qc_saturated_nuclei.csv` (nuclei at the detector ceiling, left out of everything after) + field count/DAPI QC figure; flags outlier fields and suspect marker channels; warns when a marker is divided by a histone nuclear label |
 | `thresholds`    | `thresholds.csv` (incl. gate-stability columns), `control_assignment.csv`, `signaling_reference.csv` + the evidence panel behind every gate; signaling markers get no gate unless `signaling.gate: true` |
 | `aggregate`     | `fields.csv`, `wells.csv`, `conditions.csv` (mean ± CI across replicates, `n_replicates`, `replicate_unit`), `replicate_unit.json`, `well_uniformity.csv`, `comparisons_*.csv` (permutation p, `smallest_possible_p`, CI, Hedges' g, q) |
@@ -587,6 +595,34 @@ Each writes `.checkpoints/<step>.json` holding a hash of the config subtrees it
 depends on, so a step re-runs only when something it actually cares about
 changed. Change `thresholds.fpr` and the threshold-dependent steps redo
 themselves while `assemble` does not.
+
+### The measurement audit (v3)
+
+Version 3.0 changes **how a marker's number is defined**, not what is done with
+it. The full model is [MEASUREMENT.md](MEASUREMENT.md); in short, for each marker
+and projection the `measurement` step decides, from the plate's own data:
+
+| Decision | Rule (MEASUREMENT.md section) | Default when the data cannot decide |
+|:--|:--|:--|
+| stain class | config → frozen → signaling catalog → class catalog → data (ring vs core in the brightest cells) (6) | nuclear |
+| compartment | nuclear classes: the shallowest erosion after which a deeper core changes the value by < 3 % (8.2); nuclear pool: `corezt`; secreted / membrane: `ring` | core1.3 |
+| background | camera offset and per-plane floor per image (4); tissue floor *t* from the negatives, per plate (or row, or distance bin) | *t* left in, said so |
+| bright spots | removed only when their density does not follow the condition (5.3) | kept |
+| nuclear stain | divide per cell only if the within-field slope of ln marker on ln DAPI exceeds ½; per field only if the field slope does and field DAPI does not follow the condition (8.1) | no division (`bgsub`) |
+
+The decisions are applied, written with their evidence to the report section
+*Measurement decisions and their consequences*, and frozen in
+`measurement_frozen.yaml` beside the config. A per-marker value in
+`downstream.measurement.markers` (or `downstream.markers.<m>.space`) always wins.
+`downstream.measurement.preset: legacy_v2` reads every marker exactly as 2.0.1
+did (whole-nucleus medians, raw or ÷ DAPI per `default_space`).
+
+**What changes for an existing config.** Under the default preset, `default_space`
+is no longer used; a marker that had `space: raw` or `space: dapi_norm` written in
+`downstream.markers` keeps it (explicit wins), so remove those entries to let the
+audit decide. Gates are now set on background-subtracted values, whose negatives
+sit around zero; positive fractions and EC50s move accordingly (the regression
+plates in MEASUREMENT.md Section 13 show by how much).
 
 ### Joint marker views
 
