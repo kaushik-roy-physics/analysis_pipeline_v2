@@ -21,7 +21,9 @@ The pipeline is three layers that know nothing about each other:
 
 ```
    images  ──►  per-image results        (load → segment → extract)
-                 "how bright is each nucleus"     knows nothing about your experiment
+                 "how bright is each nucleus,     knows nothing about your experiment
+                  in each compartment, above
+                  which background"  (docs/MEASUREMENT.md)
 
    plate_map.yaml ──►  manifest          (manifest)
                  "which well is which condition"  never touches an image
