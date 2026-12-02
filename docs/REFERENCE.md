@@ -251,9 +251,10 @@ compartment `<comp>` and channel `<c>`:
 | `<comp>__n` | voxels in the compartment (same for every channel) |
 | `<comp>__ch<c>__mean` | mean intensity, **not** background-subtracted |
 | `<comp>__ch<c>__nsat` | voxels at the detector ceiling |
-| `<comp>__ch<c>__mean_ff` | flat-field corrected mean (only with `flatfield: apply`) |
+| `<comp>__ch<c>__mean_ff` | flat-field corrected mean (only with `flatfield: apply`); this is the value the audit reads |
 | `whole__ch<c>__median` | whole-nucleus median (the legacy readout) |
 | `floor__ch<c>` | floor o + h averaged over the nucleus's planes: subtract it for background-subtracted values |
+| `floor_ff__ch<c>` | the same floor measured on the corrected image (only with `flatfield: apply`); pair it with `__mean_ff` |
 
 Compartments: `whole`, `rim`, `core0.65`, `core1.3`, `core2` (in-plane erosions in
 µm), `corezt` (3-D, nuclei spanning ≥ 5 planes), `ring` (1.3–3.9 µm outside the
