@@ -7,6 +7,50 @@ Each entry says when a change alters numbers in existing results.
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-02
+
+Flat-field fixes. Nothing changes for a run that leaves `measurement.flatfield`
+at its default (`qc`) or sets `none`: those plates are not even re-measured.
+
+### Fixed (alters numbers, only with `flatfield: apply`)
+- **The corrected values are now the ones used.** `apply` wrote
+  `<comp>__ch<c>__mean_ff` per image, but every downstream step kept reading the
+  uncorrected `__mean`, so turning the correction on changed nothing in any
+  table, gate or figure. The audit now reads the corrected mean and a corrected
+  floor, and keeps the uncorrected values beside them: `m_<comp>_unc`,
+  `floor_unc` and `flatfield_applied` in `intensities.parquet`, the primary
+  value without the correction as `v3_unc`, and one `flat field off, bgsub
+  <comp>` row in each `sensitivity_<marker>.csv` (MEASUREMENT.md Section 5.4).
+  `v3_unc` is a diagnostic column and can never be selected as a `space`.
+- **The floor is corrected too** (`floor_ff__ch<c>`). The optical and tissue
+  haze is shaped by the illumination exactly as the signal is, so subtracting an
+  uncorrected floor from a corrected mean left a position-dependent residue.
+- **Spot candidates are detected on the corrected image.** The spot score is a
+  local contrast in units of the channel's noise, so on an uncorrected image a
+  dim corner yields fewer spots than an equally spotty center: counting puncta
+  that way manufactures a radial gradient in spot density. Spot contributions
+  are measured on the corrected image as well, so spot-free means stay exact.
+- **Distance profiles use the corrected image** (ring edges, radial readouts).
+  The flat-field QC grid still uses the uncorrected one: it exists to estimate
+  the illumination, which a correction would erase.
+- **`flatfield_map` and `background.dark_frame` resolve against the config's
+  folder**, like every other path in the config, instead of the working
+  directory of the process. A map that cannot be found is now a warning in
+  `measurement.json` and in the log, and the image is measured uncorrected
+  rather than reported as corrected.
+- Re-measuring is scoped: the settings hash carries a flat-field revision only
+  when the mode is `apply`, so `qc` and `none` plates keep their extractions.
+  A plate measured with `apply` before 3.0.1 is re-measured on the next run.
+
+### Added
+- `tests/test_measurement.py`: a dimmed field with a known map is recovered
+  (corrected means and corrected floor), a missing map warns instead of
+  crashing, and the hash changes only under `apply`.
+- `tests/test_measurement_e2e.py`: the synthetic experiment dimmed by a known
+  map and run with `flatfield: apply` keeps the known answers, writes the
+  uncorrected companions, and reports the uncorrected alternative with a moved
+  gate.
+
 ## [3.0.0] - 2026-11-30
 
 **Major release: how each marker's number is defined has changed.** Results of
